@@ -5,7 +5,7 @@
 // falls back to location.assign; a cold /work/<slug>/ boots in 'open' with no intro and closes to /#work-NN; /#work-NN and
 // /#contact land with no intro. The gate times the 1.2 s, 0.8 s and 1.5 s.
 import { test, expect } from '@playwright/test';
-import { DESK, PHONE, base, centrePrint, consoleGate, context, flatPathVerdict, home, scrollTo, toFrame, untilState, vf } from './lib.mjs';
+import { DESK, PHONE, STEP_MS, base, centrePrint, consoleGate, context, flatPathVerdict, home, scrollTo, toFrame, untilState, vf } from './lib.mjs';
 
 /** Records innerHTML, outerHTML and insertAdjacentHTML writes into #proj or a dialog (D-055: content never enters that way). */
 const NO_INNERHTML = `(() => {
@@ -359,19 +359,23 @@ for (const [label, profile] of [['1440', DESK], ['390', PHONE]]) {
     test('a page not parsed by the landing falls back to location.assign', async ({ browser, browserName }) => {
       const ctx = await context(browser, browserName, profile);
       const page = await ctx.newPage();
-      let held = 0, released = false;
-      // the glob matches the in-app fetch (/work/project-02/), not the fallback document (?vf-test); the guard is defence only
+      let held = 0, released = false, free = () => {};
+      const freed = new Promise((res) => { free = res; });
+      // the glob matches the in-app fetch (/work/project-02/), not the fallback document (?vf-test); the guard is defence only.
+      // It is held past the landing however long the landing's frames run (not a fixed 4 s that a slow engine's 0.4 s
+      // landing could outlast): until the row has read the fallback, or twice the navigation's wait
       await page.route('**/work/project-02/', async (r) => {
         if (r.request().isNavigationRequest()) return r.continue();
         held++;
-        await new Promise((res) => setTimeout(res, 4000));
+        await Promise.race([freed, new Promise((res) => setTimeout(res, 2 * STEP_MS))]);
         released = true;
         await r.continue().catch(() => {});
       });
       try {
         await home(page);
         await toFrame(page, 1);
-        const nav = page.waitForRequest((q) => q.isNavigationRequest() && /\/work\/project-02\/\?vf-test/.test(q.url()), { timeout: 3500 });
+        // the fallback navigation comes at the 0.4 s flat landing's end: waited for as long as a step may take
+        const nav = page.waitForRequest((q) => q.isNavigationRequest() && /\/work\/project-02\/\?vf-test/.test(q.url()), { timeout: STEP_MS });
         nav.catch(() => {});
         await page.keyboard.press('Enter');
         await nav;
@@ -380,6 +384,7 @@ for (const [label, profile] of [['1440', DESK], ['390', PHONE]]) {
         await page.waitForFunction(() => window.__vf && window.__vf.state() === 'open', null, { timeout: 10000 });
         expect(await page.locator('#evf').count(), 'the page itself, not the Viewfinder').toBe(0);
       } finally {
+        free();
         await ctx.close();
       }
     });

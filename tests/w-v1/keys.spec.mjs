@@ -6,7 +6,7 @@
 //   Back, Tab goes on into the article (links included, in WebKit too); Esc closes. 9f25a82 focused Back, outside the
 //   scroller, so the keys did nothing and Space pressed Back.
 import { test, expect } from '@playwright/test';
-import { DESK, PHONE, context, home, toFrame, untilState } from './lib.mjs';
+import { DESK, PHONE, context, home, landed, toFrame, untilState } from './lib.mjs';
 
 const focused = (page) => page.evaluate(() => {
   const a = document.activeElement;
@@ -14,6 +14,13 @@ const focused = (page) => page.evaluate(() => {
 });
 const colTop = (page) => page.evaluate(() => document.querySelector('#proj [data-proj-col]').scrollTop);
 const titled = (page, t) => page.waitForFunction((x) => document.querySelector('#proj-title')?.textContent.trim() === x, t, { timeout: 10000 });
+/** For lib.mjs `landed` while a project is open: the frame's box and the marks' visibility after a resize (main.ts
+ *  applies one in its next frame), and whether the flat cover fills the view `arg` ([w, h]) with every mark hidden. */
+const coverOver = () => {
+  const f = document.querySelector('[data-frame]').getBoundingClientRect();
+  return { frame: [f.left, f.top, f.width, f.height].map(Math.round), marks: [...document.querySelectorAll('[data-frame] .mk')].map((m) => getComputedStyle(m).visibility) };
+};
+const coverOk = (s, [w, h]) => s.frame.join() === [0, 0, w, h].join() && s.marks.every((v) => v === 'hidden');
 
 for (const [label, profile] of [['1440', DESK], ['390', PHONE]]) {
   test.describe(`A2 keys at ${label}`, () => {
@@ -77,12 +84,16 @@ for (const [label, profile] of [['1440', DESK], ['390', PHONE]]) {
         expect(last).toBe(0);
         for (const key of ['PageDown', 'ArrowDown', 'Space', 'End']) {
           await page.keyboard.press(key);
-          await expect.poll(() => colTop(page), { message: `${key} scrolls the column`, timeout: 3000 }).toBeGreaterThan(last + 10);
-          await page.waitForTimeout(400); // a smooth key scroll settles
+          // the key's smooth scroll under way: read each frame, not in a 3 s window a slow engine's frames can outlast
+          expect(await landed(page, () => document.querySelector('#proj [data-proj-col]').scrollTop, (y, l) => y > l + 10, { arg: last, ms: 3000 }), `${key} scrolls the column`).toBeGreaterThan(last + 10);
+          // a smooth key scroll settles before the next key, and `last` is read once it is at rest: the same scrollTop
+          // three frames running and 150 ms (a slow engine's scroll can outlast the 400 ms)
+          await page.waitForTimeout(400);
+          await landed(page, () => document.querySelector('#proj [data-proj-col]').scrollTop, () => true, { still: 3, stillMs: 150 });
           last = await colTop(page);
           expect(await page.evaluate(() => window.__vf.state()), `${key} leaves the project open`).toBe('open');
         }
-        await expect.poll(() => page.evaluate(() => { const c = document.querySelector('#proj [data-proj-col]'); return c.scrollHeight - c.clientHeight - c.scrollTop; }), { message: 'End reaches the end', timeout: 3000 }).toBeLessThanOrEqual(2);
+        expect(await landed(page, () => { const c = document.querySelector('#proj [data-proj-col]'); return c.scrollHeight - c.clientHeight - c.scrollTop; }, (d) => d <= 2, { ms: 3000 }), 'End reaches the end').toBeLessThanOrEqual(2);
 
         // Tab order: from the title, Shift+Tab is Back; Tab from Back goes into the article (a link, in WebKit too)
         await page.evaluate(() => document.getElementById('proj-title').focus({ preventScroll: true }));
@@ -125,7 +136,8 @@ test('A2 / A13 a resize or rotate while open: no marks over the page, the cover 
     await untilState(page, 'open', 1);
     for (const size of [{ width: 1200, height: 800 }, { width: 390, height: 844 }, { width: 844, height: 390 }]) {
       await page.setViewportSize(size);
-      await page.waitForTimeout(300);
+      // read once main.ts's resize frame has landed: the marks off and the flat cover over the new view
+      await landed(page, coverOver, coverOk, { arg: [size.width, size.height] });
       const s = await read();
       expect(s.marks, `${size.width} x ${size.height}: the marks stay hidden while open`).toEqual(['hidden', 'hidden', 'hidden', 'hidden']);
       expect(s.frame, `${size.width} x ${size.height}: the flat cover fills the view`).toEqual([0, 0, size.width, size.height]);
@@ -167,7 +179,8 @@ test('A2 / A13 a resize or rotate during the open: the cover fills the new view 
     await page.setViewportSize({ width: 390, height: 844 });
     await untilState(page, 'open', 1);
     expect(await page.evaluate(() => window.__rzState), 'the resize landed during the open').toBe('opening');
-    await page.waitForTimeout(300);
+    // read once main.ts's resize frame has landed: the marks off and the flat cover over the new view
+    await landed(page, coverOver, coverOk, { arg: [390, 844] });
     const s = await read();
     expect(s.frame, 'the flat cover fills the new view').toEqual([0, 0, 390, 844]);
     expect(s.marks, 'the marks stay hidden while open').toEqual(['hidden', 'hidden', 'hidden', 'hidden']);

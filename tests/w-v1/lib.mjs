@@ -42,6 +42,30 @@ export async function context(browser, browserName, profile = DESK, { gl = false
   return ctx;
 }
 
+/** A value once it has landed (PLAN's standing rule: tests wait on the landed state, never on frame time). `read` (a
+ *  self-contained function, or its source, run in the page with `arg`) is read each animation frame until `ok(value,
+ *  arg)` holds, and with `still` / `stillMs`, holds on the same value that many frames running and that long (a smooth
+ *  scroll at rest: headless Chromium draws a frame every 4 ms or so, and a scroll can sit still for 3 of them
+ *  mid-flight); given up only after `frames` frames and `ms` both. Resolves the last value read: the row's assertion
+ *  then reads it as before. Not a wall-clock window alone: once frames run over 500 ms GSAP's lag smoothing moves a
+ *  tween 33 ms a frame (CI's WebKit held the 0.6 s Flip at 0.91 scale through a 3 s poll), and a CSS transition starts
+ *  only with the frame after its change (CI's WebKit read a 0.24 s opacity at 0.75 after 500 ms); not a frame count
+ *  alone either (headless Chromium can run 60 frames in 250 ms). Where it replaces a poll, `ms` is at least that
+ *  poll's. */
+export const landed = (page, read, ok, { arg = null, frames = 60, ms = 2000, still = 1, stillMs = 0 } = {}) => page.evaluate(`new Promise((done) => {
+  const arg = ${JSON.stringify(arg)}, read = ${read}, ok = ${ok};
+  const t0 = performance.now();
+  let n = 0, run = 0, last = '', since = t0;
+  const step = () => {
+    const v = read(arg), key = JSON.stringify(v), now = performance.now();
+    if (!ok(v, arg)) run = 0; else if (run && key === last) run++; else { run = 1; since = now; }
+    last = key;
+    if ((run >= ${still} && now - since >= ${stillMs}) || (++n >= ${frames} && now - t0 >= ${ms})) done(v); else requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+  setTimeout(() => done(read(arg)), 60000); // no frames at all
+})`);
+
 export const vf = (page) => page.evaluate(() => ({ state: window.__vf.state(), pos: window.__vf.pos() }));
 export const untilState = (page, state, pos = null, timeout = STEP_MS) => page.waitForFunction(
   ([s, p]) => window.__vf && window.__vf.state() === s && (p === null || window.__vf.pos() === p), [state, pos], { timeout, polling: 50 });

@@ -6,7 +6,7 @@
 // on every frame.
 import { test, expect } from '@playwright/test';
 import { CI, SOFTWARE_RENDERER } from '../harness/lib.mjs';
-import { DESK, base, context, home, scrollTo, untilState } from './lib.mjs';
+import { DESK, base, context, home, landed, scrollTo, untilState } from './lib.mjs';
 
 const G1 = { viewport: { width: 640, height: 400 }, deviceScaleFactor: 1, hasTouch: false, isMobile: false };
 const GL_MS = 60000; // software GL in CI draws a few frames a second
@@ -115,8 +115,9 @@ test('A2 / A13 with GL: a resize or rotate during the open: the open view fills 
     if (mid.state === 'opening') expect(mid.rect, 'mid-zoom: the engine draws the new full view').toEqual([0, 0, 400, 640]);
     await untilState(page, 'open', 1, GL_MS);
     expect(await page.evaluate(() => window.__rzState), 'the resize landed during the open').toBe('opening');
-    await page.waitForTimeout(300);
-    const s = await page.evaluate(() => {
+    // read once it has landed (software GL in CI draws a few frames a second): the open view over the new viewport, the
+    // marks off, the frame's box the new work frame
+    const s = await landed(page, () => {
       const f = document.querySelector('[data-frame]').getBoundingClientRect();
       const r = window.__vfEngine.st.rect;
       return {
@@ -125,7 +126,7 @@ test('A2 / A13 with GL: a resize or rotate during the open: the open view fills 
         frame: [f.left, f.top, f.width, f.height].map(Math.round),
         box: ['--fx', '--fy', '--fw', '--fh'].map((k) => Math.round(parseFloat(document.documentElement.style.getPropertyValue(k)))),
       };
-    });
+    }, (v) => v.rect.join() === '0,0,400,640' && v.marks.every((m) => m === 'hidden') && v.frame.join() === v.box.join());
     expect(s.rect, 'the GL draws the open view over the new viewport').toEqual([0, 0, 400, 640]);
     expect(s.marks, 'the marks stay hidden while open').toEqual(['hidden', 'hidden', 'hidden', 'hidden']);
     expect(s.frame, 'the frame box is the new work frame (no layout move)').toEqual(s.box);
