@@ -2,7 +2,7 @@
 // #print-NN pushed; Back, Esc and Close return focus to the print; a deep link opens it without the Flip), the calm path
 // (reduced motion), no WebGL (the default here) and no JS on /work/project-01/.
 import { test, expect } from '@playwright/test';
-import { DESK, PHONE, base, centrePrint, context, home, toFrame, untilState } from './lib.mjs';
+import { DESK, PHONE, base, centrePrint, context, home, landed, toFrame, untilState } from './lib.mjs';
 
 const cold = (page, slug, hash = '') => page.goto(`${base()}/work/${slug}/?vf-test${hash}`, { waitUntil: 'load' });
 const pb = (page) => page.evaluate(() => {
@@ -15,23 +15,8 @@ const pb = (page) => page.evaluate(() => {
   };
 });
 
-/** A tween's end state, once it has landed: `read` (self-contained, run in the page) each frame until `ok` holds for its
- *  value, given up only after 60 frames and 2 s both, as the roll's glide is; resolves the last value read. Not a
- *  wall-clock window alone: once frames run over 500 ms GSAP's lag smoothing moves a tween 33 ms a frame (CI's WebKit
- *  held the 0.6 s Flip at 0.91 scale through a 3 s poll); not a frame count alone either (headless Chromium can run 60
- *  frames in 250 ms). The row's assertion then reads the value as before. */
-const landed = (page, read, ok) => page.evaluate(`new Promise((done) => {
-  const read = ${read}, ok = ${ok};
-  const t0 = performance.now();
-  let n = 0;
-  const step = () => {
-    const v = read();
-    if (ok(v) || (++n >= 60 && performance.now() - t0 >= 2000)) done(v); else requestAnimationFrame(step);
-  };
-  requestAnimationFrame(step);
-  setTimeout(() => done(read()), 60000); // no frames at all
-})`);
-/** The playback frame's computed transform once the Flip (0.6 s, the gate's timing) has landed untransformed. */
+/** The playback frame's computed transform once the Flip (0.6 s, the gate's timing) has landed untransformed (lib.mjs
+ *  `landed`: each frame, given up only after 60 frames and 2 s both). */
 const flipLanded = (page) => landed(page, () => getComputedStyle(document.querySelector('.pb__frame')).transform, (t) => /^(none|matrix\(1, 0, 0, 1, 0, 0\))$/.test(t));
 
 for (const [label, profile] of [['1440', DESK], ['390', PHONE]]) {
@@ -283,7 +268,8 @@ for (const [label, profile] of [['1440', DESK], ['390', PHONE]]) test(`A10 / A8 
     await expect(page.locator('#print-03')).toHaveClass(/is-failed/, { timeout: 5000 });
     if (profile.hasTouch) await page.locator('#print-03 [data-print-open]').tap(); else await page.locator('#print-03 [data-print-open]').click();
     await expect.poll(async () => (await pb(page))?.open).toBe(true);
-    await page.waitForTimeout(800);
+    // the frame's box is read once the Flip has landed (its scale is in the box until then)
+    await flipLanded(page);
     const s = await page.evaluate(() => {
       const f = document.querySelector('dialog.pb .pb__frame');
       const r = f.getBoundingClientRect();
@@ -497,8 +483,12 @@ test('J4 paging never blanks the stage: one print is always up', async ({ browse
       await expect.poll(async () => (await pb(page)).open).toBe(false);
       await page.waitForTimeout(500);
       await page.goForward();
-      await page.waitForTimeout(900);
-      const up = await page.evaluate(() => ['.pb__frame', '.pb__bg', '.pb__bar'].map((s) => getComputedStyle(document.querySelector(`dialog.pb ${s}`)).opacity));
+      // read once the reopen's 0.24 s fade has landed (a slow CI engine's long frames hold GSAP's clock); before the
+      // reopen the closed dialog's cleared opacities read 1 too, so the reopen is part of the landed state
+      const { up } = await landed(page, () => {
+        const d = document.querySelector('dialog.pb');
+        return { open: d.open, up: ['.pb__frame', '.pb__bg', '.pb__bar'].map((s) => getComputedStyle(d.querySelector(s)).opacity) };
+      }, (v) => v.open && v.up.every((o) => o === '1'));
       expect(up, `round ${round + 1}: after rapid paging and a reopen, the frame, the ground and the bar are up`).toEqual(['1', '1', '1']);
       expect(await page.evaluate(() => document.querySelectorAll('.print__frame[style*="visibility: hidden"]').length), 'only the print in playback is hidden in the roll').toBeLessThanOrEqual(1);
     }
@@ -740,7 +730,9 @@ test('A10 a reload after playback keeps the roll where the visitor was', async (
     const y0 = await page.evaluate(() => scrollY);
     expect(y0, 'down in the roll').toBeGreaterThan(200);
     await page.reload({ waitUntil: 'load' });
-    await page.waitForTimeout(400);
+    // read once the browser's scroll restore has landed (it comes with the reloaded page's layout, not at a fixed time
+    // after the load)
+    await landed(page, () => scrollY, (y, y0) => Math.abs(y - y0) <= 48, { arg: y0 });
     expect(await page.evaluate(() => history.scrollRestoration), 'the reloaded page restores its scroll').toBe('auto');
     const y = await page.evaluate(() => scrollY);
     expect(Math.abs(y - y0), `back where the visitor was (${y} against ${y0})`).toBeLessThanOrEqual(48);

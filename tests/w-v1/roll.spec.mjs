@@ -3,7 +3,7 @@
 // expose, the focus (brackets, dim, the HUD counter, cached rects) and the loop clips (play and pause stubbed: the calls
 // are asserted, nothing really plays).
 import { expect } from '@playwright/test';
-import { DESK, PHONE, base, centrePrint, context, home, ownBrowser as test, prints, scrollTo, toFrame, untilState } from './lib.mjs';
+import { DESK, PHONE, base, centrePrint, context, home, landed, ownBrowser as test, prints, scrollTo, toFrame, untilState } from './lib.mjs';
 
 const cold = (page, slug, hash = '') => page.goto(`${base()}/work/${slug}/?vf-test${hash}`, { waitUntil: 'load' });
 const AR_MIN = 9 / 21, AR_MAX = 21 / 9;
@@ -300,9 +300,13 @@ test.describe('A9 focus', () => {
       expect(await page.evaluate(() => matchMedia('(hover: hover) and (pointer: fine)').matches), 'a fine pointer').toBe(true);
       await centrePrint(page, 3);
       await page.waitForFunction(() => document.querySelector('.roll')?.dataset.focus === '3', null, { timeout: 3000 });
-      await page.waitForTimeout(400);
-      // the 0.24 s dim has landed (a slow CI engine was still at 0.550062 after 400 ms)
-      await page.waitForFunction(() => [...document.querySelectorAll('.print:not([data-focus])')].every((p) => getComputedStyle(p.querySelector('.print__frame')).opacity === '0.55' && getComputedStyle(p.querySelector('.print__img')).filter === 'saturate(0.4)'), null, { timeout: 3000 }).catch(() => {});
+      // read once the 0.24 s dim (the frames' opacity transition, the images' saturation tween) and the brackets' 0.24 s
+      // glide have landed (a slow CI engine was still at 0.550062 after 400 ms)
+      await landed(page, () => {
+        const a = document.querySelector('.roll__af').getBoundingClientRect(), f = document.querySelector('#print-03').getBoundingClientRect();
+        const look = (p) => [getComputedStyle(p.querySelector('.print__frame')).opacity, getComputedStyle(p.querySelector('.print__img')).filter];
+        return { others: [...document.querySelectorAll('.print:not([data-focus])')].map(look), self: look(document.querySelector('.print[data-focus]')), af: Math.max(Math.abs(a.left - f.left), Math.abs(a.top - f.top), Math.abs(a.width - f.width)) };
+      }, (s) => s.others.every(([o, f]) => o === '0.55' && f === 'saturate(0.4)') && s.self[0] === '1' && s.self[1] === 'none' && s.af <= 2, { ms: 3000 });
       const st = await page.evaluate(() => ({
         focus: document.querySelector('.print[data-focus]')?.id,
         dim: document.querySelector('.roll').hasAttribute('data-dim'),
@@ -434,12 +438,12 @@ test.describe('A9 focus', () => {
         await page.mouse.move(other.x - 30, other.y - 20);
         await page.mouse.move(other.x, other.y, { steps: 3 });
         await expect.poll(focusOf, { message: `${where}: hover moves the focus to print ${other.n}`, timeout: 1000 }).toBe(other.n);
-        await page.waitForTimeout(400);
-        const st = await page.evaluate((n) => {
+        // read once the 0.24 s undim (the frame's opacity transition) and the brackets' 0.24 s glide have landed
+        const st = await landed(page, (n) => {
           const p = document.querySelector(`.print[data-print="${n}"]`), a = document.querySelector('.roll__af');
           const r = p.getBoundingClientRect(), q = a.getBoundingClientRect();
           return { focused: p.hasAttribute('data-focus'), opacity: getComputedStyle(p.querySelector('.print__frame')).opacity, dx: Math.abs(r.left - q.left), dy: Math.abs(r.top - q.top), counter: document.querySelector('[data-print-count]').textContent };
-        }, other.n);
+        }, (s) => s.focused && s.opacity === '1' && Math.max(s.dx, s.dy) <= 2, { arg: other.n });
         expect(st.focused && st.opacity === '1', `${where}: the hovered print has focus at full brightness`).toBe(true);
         expect(Math.max(st.dx, st.dy), `${where}: the brackets frame the hovered print`).toBeLessThanOrEqual(2);
         expect(st.counter).toBe(`${String(other.n).padStart(2, '0')} / 12`);
@@ -560,7 +564,7 @@ test.describe('A9 focus (fix-pass B1)', () => {
       await cold(page, 'project-06');
       await centrePrint(page, 3);
       // the dim has landed, wherever it applies (no catch: a dim that never lands fails here)
-      await page.waitForFunction(`document.querySelector('.roll[data-dim]')?.dataset.focus === '3' && ${composite('.print:not([data-focus]) .print__frame')}.every((v) => Math.abs(v - 0.55) < 0.001)`, null, { timeout: 3000 });
+      expect(await landed(page, `() => document.querySelector('.roll[data-dim]')?.dataset.focus === '3' && ${composite('.print:not([data-focus]) .print__frame')}.every((v) => Math.abs(v - 0.55) < 0.001)`, (v) => v, { ms: 3000 }), 'the dim lands on the prints with media').toBe(true);
       const strip = await page.evaluate(`({ n: ${composite('.print:not([data-focus]) .print__n')}, cap: ${composite('.print:not([data-focus]) .print__cap')} })`);
       expect(strip.n.length, 'the dimmed prints').toBe(11);
       for (const v of [...strip.n, ...strip.cap]) expect(v, 'a dimmed print\'s strip composites at full opacity').toBeCloseTo(1, 5);
@@ -592,8 +596,9 @@ test.describe('A9 focus (fix-pass B1)', () => {
       await centrePrint(fp, 3);
       await expect(fp.locator('#print-04')).toHaveClass(/is-failed/, { timeout: 5000 });
       await fp.waitForFunction(() => document.querySelector('.roll[data-dim]')?.dataset.focus === '3', null, { timeout: 3000 });
-      await fp.waitForTimeout(500);
-      const v = await fp.evaluate(composite('#print-02 .print__frame, #print-04 .print__frame, #print-05 .print__frame'));
+      // read once the frames' 0.24 s opacity transitions have landed: the failed print's runs back to 1 as it fails,
+      // and a transition starts only with the frame after its change (CI's WebKit read it at 0.75 after a fixed 500 ms)
+      const v = await landed(fp, `() => ${composite('#print-02 .print__frame, #print-04 .print__frame, #print-05 .print__frame')}`, (x) => Math.abs(x[0] - 0.55) < 5e-4 && Math.abs(x[1] - 1) < 5e-6 && Math.abs(x[2] - 1) < 5e-6);
       expect(v[0], 'a print with media still dims').toBeCloseTo(0.55, 3);
       expect(v[1], 'the failed print\'s frame stays at full ink').toBeCloseTo(1, 5);
       expect(v[2], 'the placeholder box stays at full ink').toBeCloseTo(1, 5);
@@ -740,7 +745,10 @@ test.describe('A8 expose (fix-pass B1)', () => {
       await page.waitForTimeout(1500);
       release(routes);
       await page.waitForFunction(() => document.querySelector('#print-01')?.classList.contains('is-exp'), null, { timeout: 10000 });
+      // sampled for 1.2 s from the expose at least, and read once the expose (0.6 s, calm 0.2 s) has landed on the frame
+      // sampled last (a slow CI engine's long frames hold GSAP's clock past a fixed window)
       await page.waitForTimeout(1200);
+      await landed(page, () => { const [f, o] = window.__s.at(-1) ?? ['', '0']; return Number(o) * Number(/brightness\(([\d.]+)\)/.exec(f)?.[1] ?? 1); }, (x) => x > 0.99);
       // exposure: opacity times brightness ('none' is 1)
       const s = (await page.evaluate(() => window.__s)).map(([f, o]) => Number(o) * Number(/brightness\(([\d.]+)\)/.exec(f)?.[1] ?? 1));
       expect(s.length, 'frames sampled').toBeGreaterThan(10);
@@ -834,24 +842,14 @@ test.describe('A9 keyboard focus (fix-pass B1)', () => {
       }
     };
     /** Print n's state: AF focus, its frame's and image's dim, the brackets on it, the counter. Read once it has landed
-     *  (the brackets' glide, the frame's opacity transition and the image's saturation tween, 0.24 s each), checked each
-     *  frame and given up only after 60 frames and 2 s both: a fixed wait read them mid-flight on CI's WebKit, whose
-     *  frames can run past GSAP's 500 ms lag-smoothing threshold (a tween then moves 33 ms a frame). */
-    const stateOf = (n) => page.evaluate((k) => new Promise((done) => {
+     *  (the brackets' glide, the frame's opacity transition and the image's saturation tween, 0.24 s each; lib.mjs
+     *  `landed`: each frame, given up only after 60 frames and 2 s both): a fixed wait read them mid-flight on CI's
+     *  WebKit, whose frames can run past GSAP's 500 ms lag-smoothing threshold (a tween then moves 33 ms a frame). */
+    const stateOf = (n) => landed(page, (k) => {
       const p = document.querySelector(`.print[data-print="${k}"]`), a = document.querySelector('.roll__af');
-      const read = () => {
-        const r = p.getBoundingClientRect(), q = a.getBoundingClientRect();
-        return { focused: p.hasAttribute('data-focus'), frame: getComputedStyle(p.querySelector('.print__frame')).opacity, img: getComputedStyle(p.querySelector('.print__img')).filter, af: Math.max(Math.abs(r.left - q.left), Math.abs(r.top - q.top)), counter: document.querySelector('[data-print-count]').textContent };
-      };
-      const t0 = performance.now();
-      let f = 0;
-      const tick = () => {
-        const s = read(), ms = performance.now() - t0;
-        if ((s.focused && s.frame === '1' && !/saturate\(0\./.test(s.img) && s.af <= 2) || (++f >= 60 && ms >= 2000)) done(s); else requestAnimationFrame(tick);
-      };
-      requestAnimationFrame(tick);
-      setTimeout(() => done(read()), 60000); // no frames at all
-    }), n);
+      const r = p.getBoundingClientRect(), q = a.getBoundingClientRect();
+      return { focused: p.hasAttribute('data-focus'), frame: getComputedStyle(p.querySelector('.print__frame')).opacity, img: getComputedStyle(p.querySelector('.print__img')).filter, af: Math.max(Math.abs(r.left - q.left), Math.abs(r.top - q.top)), counter: document.querySelector('[data-print-count]').textContent };
+    }, (s) => s.focused && s.frame === '1' && !/saturate\(0\./.test(s.img) && s.af <= 2, { arg: n });
     try {
       if (place === 'cold') await cold(page, 'project-06');
       else { await home(page); await toFrame(page, 5); await page.keyboard.press('Enter'); await untilState(page, 'open', 5); }
