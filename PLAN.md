@@ -5,10 +5,13 @@
 - One crew at a time, one stage per session.
 - The owner gives each stage the go-ahead and caps crew rounds.
 
-## Where things stand (2026-11-18, after the W-V1 fix pass)
+## Where things stand (2026-12-01, the placeholder site is live)
+- **The placeholder site is live at https://derprito64bit.github.io/ since 2026-12-01 (D-063).** It is main at 51e7ab1 (distHash ffa2726b), published by the fork's `publish.ps1 -NoManor`. Every page is noindex and the sitemap is empty (D-013). gh-pages is at 60b9d21; the rollback point is b9c2b60. Republish only when the owner asks (open question below).
+- **The code audit is staged** (owner, 2026-11-28 to 11-29). 160 findings (56 deadweight, 36 unoptimized code, 68 structure). Stage 1 is done: 31 deadweight items checked, 11 confirmed as written and 20 real but not a simple deletion. The interim report is `portfolio-evidence/v2/code-audit/2026-11-28/REPORT-interim.md`, with `findings.json` beside it. **Stages 2 to 5 run only on the owner's word**, with one Sonnet check per finding: the 36 pf items; the 68 st items; the last 25 dw items and a gap check; the final report and an optional clean-up PR.
+- **Usage:** the owner needs usage for schoolwork (2026-11-29), so heavy agent work runs in stages and waits for their word.
 - **2026-11-15, the owner answered eight questions (D-057 to D-062):** budgets-v2 is confirmed ('Balanced', D-057): the host-independent rows (every byte cap, the media caps, CLS from a deterministic trace, the engine-counter rows) bind as must-fix now, and every budget applies on phones, which get the full experience; the idle rule D-053 is confirmed, so the intro's redraw at the display rate is a W-V3 must-fix; the video rules stand as proposed. Fonts: 200 kB in at most 4 files, target 170 kB (D-058; today about 270 kB in 6, for W-V3 or W-V4). Timed tests wait for one quiet-window set before G3a (D-059): no timed set at any crew's approval candidate, and the Lighthouse baseline is taken in that window. At the cap, a crew with no must-fix left is merged with CI green and its should-fix items queued in #106, without asking (D-060). Hosting option A is approved: W-R runs the game repo's publish.ps1 once (D-061). The five plan questions are closed (D-062).
 - **W-V1 and its fix pass are done: the project view and Flux's film prints are on main, with the review's 30 items and W-V1's 8 queued leftovers fixed. Next = launch W-V2 in a fresh session (NEXT STAGE below).** #21 is closed.
-- **main = 8e01883 plus this stage's docs PR.** Merged in W-V1 and the fix pass:
+- **main = 51e7ab1 plus the 2026-12-01 docs PR (D-063).** The test-only #133 (51e7ab1) fixed main's CI after the fix pass (LOG 2026-11-28). Merged in W-V1 and the fix pass:
   - #113 (f4fbb8f): `crew-config.json` pins crew, gate, judge and jury to `opus`, so they never inherit the session model;
   - **W-V1 #114** (982cf90, crew head d8385f6): `/work/<slug>/` as a static page opened in-app with history, content model v3, the image ladder, prints sized by their images, playback and video prints. Three rounds; at the cap the gate passed every row, CI was green and the jury scored J1 8, J2 7, J3 8, J4 8, J5 8;
   - #129 (faa0b91, into `crew/w-v1` before #114): the last must-fix, `wv1-pb-arrows-focus`, in one source file (`playback.ts`), passed by an independent Opus verifier (`portfolio-evidence/v2/W-V1/faa0b91/verify/`);
@@ -94,7 +97,7 @@ The lean loop stays as written in PLAN.md. Changes:
 
 ## NEXT STAGE: launch W-V2 (#22)
 
-Done before this point: W-V1 (#114, merged as 982cf90, with #129 for its last must-fix), the W-V1 fix pass (#131, merged as 8e01883), the leftovers in #106 (comments 6951226401 and 6969424785), and the side work in `portfolio-evidence/v2/sidework/2026-11-16/`. Start a fresh session.
+Done before this point: W-V1 (#114, merged as 982cf90, with #129 for its last must-fix), the W-V1 fix pass (#131, merged as 8e01883), the leftovers in #106 (comments 6951226401 and 6969424785), and the side work in `portfolio-evidence/v2/sidework/2026-11-16/`. Start a fresh session. W-V2's jury prompt fix has merged (the prompt no longer names `__stage.seek`; audit dw-16).
 
 **Go-ahead:** the owner gives the go-ahead before the crew loop launches (step 3), as for every stage. The spec work (step 1) needs none.
 
@@ -272,6 +275,8 @@ Crew totals: about $525 to $925. Add about $50 to $70 of orchestrator time per s
 
 ### W-R: hosting (#12)
 
+**The first publish is done (D-063, 2026-12-01):** the placeholder build of main went out at the root with `publish.ps1 -NoManor`, early. **W-R still owes:** the release script and the build-sha meta (`scripts/release/`), a link check that covers srcset and CSS, one Lighthouse run on the live site, and the written rollback (b9c2b60 is the point to return to).
+
 **Scope:** option A (D-047), approved by the owner 2026-11-15 (D-061): W-R runs the fork's publish.ps1 once, the only exception to the fork's pause. It asks the owner only if the live Pages source does not match publish.ps1.
 
 **Preflight (read-only, 2026-11-17):** `portfolio-evidence/v2/sidework/2026-11-16/hosting-preflight.md`. Pages is legacy, served from gh-pages `/`, so publish.ps1's push goes live. Run it with `-NoManor -SiteDist <release dist>`: its default SiteDist does not exist and would republish the old landing page. Record the gh-pages head (b9c2b60 then) for rollback; a rollback is a second push, which D-061 does not name.
@@ -353,6 +358,7 @@ Crew totals: about $525 to $925. Add about $50 to $70 of orchestrator time per s
   3. hosting option A's one-off publish run: approved (D-061);
   4. what media to expect, and which project each honour belongs to: the video rules stand as proposed (D-057); the material itself and the honour links come at the content step;
   5. a quiet PC window for the timed sets: one window before G3a (D-059).
+- **Open (2026-12-01): republish after each merged stage?** The placeholder site is live (D-063). Default: publish only when the owner asks.
 - **At the content step (material, not questions):** the facts themselves, the order, and the media files. Default: the placeholders stay visible.
 - **Asked later, at G3a, with defaults:** approval to go live (default: go-live waits for a yes); whether any page with real content may be indexed yet (default: stay noindex); the default film-dial setting (default: Standard). These do not count against the five now.
 - **Retired questions:** the camera and print composition, the strap, the phone opening, the 4.7 s opening trim, the GL budget, the warp location, and hiding Lens and Look. The old design they belonged to is gone.
