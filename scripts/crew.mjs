@@ -2,7 +2,7 @@
 // The crew tool (W-F, GES-1 / W-D030). Every W crew uses it the same way.
 //   node scripts/crew.mjs open <id>            worktree ../portfolio-site.wt/<id> on crew/<id> (no tracking of main)
 //   node scripts/crew.mjs check                 npm run check plus the ownership check for this branch's crew
-//   node scripts/crew.mjs shoot [opts]          viewport shots at named scroll stops after __stage.settled, per route,
+//   node scripts/crew.mjs shoot [opts]          viewport shots at named scroll stops once html loses .is-loading (lib.waitSettled), per route,
 //                                               GES-1 profile and mode, with the console gate, the tier assertion and
 //                                               overflow; writes a GES-1 manifest
 //   node scripts/crew.mjs a11y [opts]           axe (D2, T2, P2 x auto, static, reduced, dark), the keyboard walk with
